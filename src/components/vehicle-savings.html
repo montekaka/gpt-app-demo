@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>EV Cost Savings Widget</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      padding: 16px;
+      margin: 0;
+    }
+
+    .card {
+      border-radius: 12px;
+      padding: 24px;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+      transition: transform 0.2s ease;
+    }
+
+    .card:hover {
+      transform: translateY(-2px);
+    }
+
+    .amount {
+      font-size: 36px;
+      font-weight: 700;
+      color: #ffffff;
+      margin: 0 0 16px 0;
+      letter-spacing: -0.5px;
+    }
+
+    .detail {
+      font-size: 16px;
+      color: #e0e7ff;
+      margin: 6px 0;
+      line-height: 1.5;
+    }
+
+    .savings-label {
+      margin-top: 16px;
+      font-size: 14px;
+      opacity: 0.9;
+    }
+
+    .loading {
+      color: #ffffff;
+      text-align: center;
+      animation: pulse 2s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.6; }
+    }
+  </style>
+</head>
+<body>
+  <div id="root">
+    <div class="card">
+      <p class="loading">Loading savings data...</p>
+    </div>
+  </div>
+
+  <script>
+    (function() {
+      'use strict';
+
+      // Configuration
+      const POLL_INTERVAL_MS = 100;
+      const MAX_POLL_ATTEMPTS = 50;
+
+      /**
+       * Renders the vehicle savings card with the provided data
+       */
+      function renderWidget(data) {
+        if (!data || !data.cost_savings_amount) {
+          return;
+        }
+
+        const savingsPerDay = (data.cost_savings_amount / 100).toFixed(2);
+        const html = `
+          <div class="card">
+            <p class="amount">$${savingsPerDay} per day</p>
+            <p class="detail">${data.vehicle_make} ${data.vehicle_model} (${data.vehicle_year})</p>
+            <p class="detail">Daily distance: ${data.daily_mileage} miles</p>
+            <p class="detail savings-label">💰 Savings compared to gas vehicle</p>
+          </div>
+        `;
+
+        document.getElementById('root').innerHTML = html;
+      }
+
+      /**
+       * Attempts to retrieve data from window.openai
+       * @returns {boolean} true if data was found and rendered
+       */
+      function checkAndRenderData() {
+        const data = window.openai?.toolOutput?.structuredContent ||
+                     window.openai?.toolOutput;
+
+        if (data) {
+          renderWidget(data);
+          return true;
+        }
+
+        return false;
+      }
+
+      /**
+       * Sets up event listener for ChatGPT data injection
+       */
+      function setupEventListener() {
+        window.addEventListener('openai:set_globals', function(event) {
+          const toolOutput = event.detail?.globals?.toolOutput;
+          if (toolOutput) {
+            const data = toolOutput.structuredContent || toolOutput;
+            renderWidget(data);
+          }
+        }, { passive: true });
+      }
+
+      /**
+       * Polls for data as a fallback mechanism
+       */
+      function setupPolling() {
+        let attempts = 0;
+
+        const pollInterval = setInterval(function() {
+          attempts++;
+
+          if (checkAndRenderData()) {
+            clearInterval(pollInterval);
+          } else if (attempts >= MAX_POLL_ATTEMPTS) {
+            clearInterval(pollInterval);
+            console.warn('Vehicle savings widget: Unable to load data after polling');
+          }
+        }, POLL_INTERVAL_MS);
+      }
+
+      /**
+       * Initialize the widget
+       */
+      function init() {
+        // Try immediate render
+        if (!checkAndRenderData()) {
+          // If no data yet, setup listeners and polling
+          setupEventListener();
+          setupPolling();
+        }
+      }
+
+      // Start the widget when DOM is ready
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+      } else {
+        init();
+      }
+    })();
+  </script>
+</body>
+</html>
