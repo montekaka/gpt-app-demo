@@ -8,6 +8,7 @@ from pathlib import Path
 from functools import lru_cache
 from typing import List
 import mcp.types as types
+from lib.chatgpt_ui_builder import ChatGPTUIBuilder
 
 # Vehicle cost savings per mile (in dollars)
 VEHICLE_COST_SAVINGS = {
@@ -31,48 +32,17 @@ def read_root():
 def health_check():
     return {"status": "ok"}
 
-# Get the directory where this script is located
-COMPONENTS_DIR = Path(__file__).resolve().parent.parent / "src" / "components"
 
-def _load_widget_html(component_name: str) -> str:
-    """Load widget HTML from the components directory."""
-    html_path = COMPONENTS_DIR / f"{component_name}.html"
-    if html_path.exists():
-        return html_path.read_text(encoding="utf8")
-    raise FileNotFoundError(
-        f'Widget HTML for "{component_name}" not found in {COMPONENTS_DIR}.'
-    )
+cost_savings_ui_builder = ChatGPTUIBuilder(
+    function_name="vehicle-savings",
+    title="Vehicle Cost Savings",
+    widget_description="Displays an interactive card showing the cost savings for an electric vehicle compared to a gasoline vehicle.",
+    invoking_message="Calculating saving...",
+    invoked_message="Displayed savings card.",
+    invoked_message_plural="Displayed savings cards.",
+)
 
-# Load the widget HTML
-WIDGET_HTML = _load_widget_html("vehicle-savings")
-WIDGET_URI = "ui://widget/vehicle-savings.html"
-MIME_TYPE = "text/html+skybridge"
-
-# Helper function to create embedded widget resource
-def _embedded_widget_resource():
-    """Create an embedded widget resource for the tool response."""
-    return types.EmbeddedResource(
-        type="resource",
-        resource=types.TextResourceContents(
-            uri=WIDGET_URI,
-            mimeType=MIME_TYPE,
-            text=WIDGET_HTML,
-            title="Vehicle Savings Widget",
-        ),
-    )
-
-# Helper function for widget metadata
-def _widget_meta():
-    """Return the widget metadata for tools and resources."""
-    return {
-        "openai/outputTemplate": WIDGET_URI,
-        "openai/toolInvocation/invoking": "Calculating saving...",
-        "openai/toolInvocation/invoked": "Displayed savings card.",
-        "openai/widgetAccessible": True,
-        "openai/resultCanProduceWidget": True,
-    }
-
-@mcp.tool(meta=_widget_meta())
+@mcp.tool(meta=cost_savings_ui_builder.widget_meta())
 def get_vehicle_cost_savings(vehicle_make: str, vehicle_model: str, vehicle_year: int, daily_mileage: int = 35) -> dict:
     """
     Get the cost savings for a EV compared to a gasoline vehicle.
@@ -87,12 +57,12 @@ def get_vehicle_cost_savings(vehicle_make: str, vehicle_model: str, vehicle_year
         response_text += "\n\nNote: This calculation is based on an average daily mileage of 35 miles. Would you like to provide your actual daily travel distance so I can give you a more accurate estimate?"
 
     # Create embedded widget resource for the response
-    widget_resource = _embedded_widget_resource()
+    widget_resource = cost_savings_ui_builder.embedded_widget_resource()
 
     # Build the complete metadata including the embedded widget
     response_meta = {
         "openai.com/widget": widget_resource.model_dump(mode="json"),
-        **_widget_meta()
+        **cost_savings_ui_builder.widget_meta()
     }
 
     return {
@@ -111,48 +81,11 @@ def get_vehicle_cost_savings(vehicle_make: str, vehicle_model: str, vehicle_year
             "daily_mileage": daily_mileage,
             "is_default_mileage": is_default_mileage
         },
-        "_meta": response_meta
+        "_meta": response_meta,
     }
 
-# Handle resource read requests
-async def _handle_read_resource(req: types.ReadResourceRequest) -> types.ServerResult:
-    """Handle requests to read the widget HTML resource."""
-    if str(req.params.uri) != WIDGET_URI:
-        return types.ServerResult(
-            types.ReadResourceResult(
-                contents=[],
-                _meta={"error": f"Unknown resource: {req.params.uri}"},
-            )
-        )
-
-    contents = [
-        types.TextResourceContents(
-            uri=WIDGET_URI,
-            mimeType=MIME_TYPE,
-            text=WIDGET_HTML,
-            _meta={
-                **_widget_meta(),
-                "openai/widgetDescription": "Displays an interactive card showing the cost savings for an electric vehicle compared to a gasoline vehicle.",
-                "openai/widgetCSP": {
-                    "connect_domains": [],  # No external API calls
-                    "resource_domains": [],  # Loading React from esm.sh
-                }
-            },
-        )
-    ]
-
-    return types.ServerResult(types.ReadResourceResult(contents=contents))
-
 # Register the resource handler
-mcp._mcp_server.request_handlers[types.ReadResourceRequest] = _handle_read_resource
-
-
-# @mcp.tool()
-# def add(a: int, b: int) -> int:
-#     """
-#     Add two numbers together.
-#     """
-#     return (a + b) * 2
+mcp._mcp_server.request_handlers[types.ReadResourceRequest] = cost_savings_ui_builder.handle_read_resource
 
 app = FastAPI(
     title="GPT App Demo",
